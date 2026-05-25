@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PA Policy Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <p class="chip">Pharma Access Pipeline</p>
+      <h1>PDF to Submission CSV</h1>
+      <p class="sub">
+        Upload policy PDFs or ZIP, run Gemini extraction, and download <code>result.csv</code>.
+        Works for this dataset and future policy documents.
+      </p>
+    </section>
+
+    <section class="card">
+      <form id="pipelineForm">
+        <details>
+          <summary>Advanced: override API key</summary>
+          <label>
+            Gemini API Key (optional)
+            <input id="apiKey" name="api_key" type="password" placeholder="AIza..." />
+          </label>
+        </details>
+
+        <div class="row">
+          <label>
+            Model
+            <input id="modelName" name="model_name" type="text" value="{{ default_model }}" />
+          </label>
+
+          <label>
+            Optional submission template (.xlsx/.csv)
+            <input id="templateFile" name="template_file" type="file" accept=".xlsx,.xlsm,.csv" />
+          </label>
+        </div>
+
+        <label>
+          Policy files (.pdf or .zip)
+          <input id="files" name="files" type="file" accept=".pdf,.zip" multiple required />
+        </label>
+
+        <button id="runBtn" type="submit">Process Files</button>
+      </form>
+
+      <div id="status" class="status idle">Waiting for input.</div>
+    </section>
+
+    <section id="resultSection" class="card hidden">
+      <div class="result-top">
+        <h2>Result</h2>
+        <a id="downloadLink" href="#" target="_blank" rel="noopener">Download result.csv</a>
+      </div>
+      <p id="summary" class="summary"></p>
+      <div id="warnings" class="warnings"></div>
+      <div class="table-wrap">
+        <table id="previewTable"></table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("pipelineForm");
+    const statusEl = document.getElementById("status");
+    const resultSection = document.getElementById("resultSection");
+    const downloadLink = document.getElementById("downloadLink");
+    const summaryEl = document.getElementById("summary");
+    const warningsEl = document.getElementById("warnings");
+    const tableEl = document.getElementById("previewTable");
+    const runBtn = document.getElementById("runBtn");
+
+    function setStatus(text, kind) {
+      statusEl.textContent = text;
+      statusEl.className = "status " + kind;
+    }
+
+    function renderTable(columns, rows) {
+      if (!rows.length) {
+        tableEl.innerHTML = "<tr><td>No rows found.</td></tr>";
+        return;
+      }
+
+      const head = "<tr>" + columns.map(c => `<th>${c}</th>`).join("") + "</tr>";
+      const body = rows.map(r => "<tr>" + columns.map(c => `<td>${String(r[c] ?? "")}</td>`).join("") + "</tr>").join("");
+      tableEl.innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      setStatus("Processing... This can take a while for many PDFs.", "running");
+      runBtn.disabled = true;
+      resultSection.classList.add("hidden");
+
+      const filesInput = document.getElementById("files");
+      if (!filesInput.files.length) {
+        setStatus("Please upload at least one PDF or ZIP.", "error");
+        runBtn.disabled = false;
+        return;
+      }
+
+      const formData = new FormData();
+      const apiKeyValue = document.getElementById("apiKey").value.trim();
+      if (apiKeyValue) {
+        formData.append("api_key", apiKeyValue);
+      }
+      formData.append("model_name", document.getElementById("modelName").value || "gemini-2.5-flash");
+
+      for (const file of filesInput.files) {
+        formData.append("files", file);
+      }
+
+      const templateInput = document.getElementById("templateFile");
+      if (templateInput.files.length) {
+        formData.append("template_file", templateInput.files[0]);
+      }
+
+      try {
+        const response = await fetch("/api/process", {
+          method: "POST",
+          body: formData
+        });
+
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || "Processing failed.");
+        }
+
+        setStatus("Completed successfully.", "success");
+        downloadLink.href = payload.download_url;
+        summaryEl.textContent = `Rows: ${payload.row_count} | PDFs processed: ${payload.processed_pdf_count}`;
+
+        warningsEl.innerHTML = "";
+        if (payload.warnings && payload.warnings.length) {
+          warningsEl.innerHTML = "<h3>Warnings</h3><ul>" + payload.warnings.map(w => `<li>${w}</li>`).join("") + "</ul>";
+        }
+
+        renderTable(payload.columns, payload.preview_rows || []);
+        resultSection.classList.remove("hidden");
+      } catch (error) {
+        setStatus(`Error: ${error.message}`, "error");
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

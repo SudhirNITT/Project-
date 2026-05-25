@@ -1,0 +1,29 @@
+# Python cache and venv
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Secrets
+gemini_keys.txt
+.env
+.env.*
+
+# Runtime and generated outputs
+output/
+model_output/
+model_output_70_30/
+evaluation_output/
+data/
+test_inputs/
+
+# Logs
+*.log
+uvicorn_*.log
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
